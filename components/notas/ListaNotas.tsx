@@ -2,6 +2,7 @@
 
 import { useNotasContext } from '@/context/notas/NotasContext'
 import NotaForm from '@/components/notas/NotaForm'
+import VisorAdjunto from '@/components/notas/VisorAdjunto'
 import ConfirmDialog from '@/components/ui/ConfirmDialog'
 import Button from '@/components/ui/Button'
 import Spinner from '@/components/ui/Spinner'
@@ -10,7 +11,7 @@ import { descargarNotasPdf } from '@/lib/descargarNotasPdf'
 import { obtenerNotas as obtenerNotasAPI } from '@/services/notasService'
 import { AnimatePresence, motion } from 'motion/react'
 import { Download, Plus, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 
 export default function ListaNotas() {
@@ -28,10 +29,43 @@ export default function ListaNotas() {
   const [botonHoverId, setBotonHoverId] = useState<string | null>(null)
   const [eliminando, setEliminando] = useState(false)
   const [descargandoPdf, setDescargandoPdf] = useState(false)
+  const [adjuntoAbierto, setAdjuntoAbierto] = useState<Nota | null>(null)
+  const [cargandoAdjunto, setCargandoAdjunto] = useState(false)
+  const [errorAdjunto, setErrorAdjunto] = useState(false)
+  const solicitudAdjuntoRef = useRef(0)
 
   const handleClickEliminar = (e: React.MouseEvent, nota: Nota) => {
     e.stopPropagation()
     pedirConfirmacionEliminar(nota)
+  }
+
+  const abrirAdjunto = async (e: React.MouseEvent, nota: Nota) => {
+    e.stopPropagation()
+    const solicitudActual = ++solicitudAdjuntoRef.current
+    setAdjuntoAbierto(nota)
+    setCargandoAdjunto(true)
+    setErrorAdjunto(false)
+
+    try {
+      const notasActuales = await obtenerNotasAPI()
+      const notaActual = notasActuales.find((actual) => actual.noteId === nota.noteId)
+
+      if (!notaActual?.adjuntoUrl) throw new Error('Imagen no disponible')
+
+      if (solicitudActual !== solicitudAdjuntoRef.current) return
+      setAdjuntoAbierto(notaActual)
+    } catch (error) {
+      console.error('Error al cargar el adjunto:', error)
+      if (solicitudActual === solicitudAdjuntoRef.current) setErrorAdjunto(true)
+    } finally {
+      if (solicitudActual === solicitudAdjuntoRef.current) setCargandoAdjunto(false)
+    }
+  }
+
+  const cerrarAdjunto = () => {
+    solicitudAdjuntoRef.current += 1
+    setAdjuntoAbierto(null)
+    setErrorAdjunto(false)
   }
 
   const handleConfirmarEliminar = async () => {
@@ -104,19 +138,24 @@ export default function ListaNotas() {
                 whileHover={{ scale: 1.25 }}
                 whileTap={{ scale: 0.9 }}
                 transition={{ type: 'spring', stiffness: 400, damping: 15 }}
-                className='absolute top-3 right-3 p-2 rounded-full text-red-500 dark:text-red-400 bg-white/80 dark:bg-slate-800/80 sm:bg-transparent sm:dark:bg-transparent hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors'
+                className='absolute top-3 right-3 z-10 p-2 rounded-full text-red-500 dark:text-red-400 bg-white/80 dark:bg-slate-800/80 sm:bg-transparent sm:dark:bg-transparent hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors'
               >
                 <Trash2 size={16} />
               </motion.button>
               {nota.adjuntoUrl && (
-                <div className='mb-3 h-40 overflow-hidden rounded-lg bg-slate-100 dark:bg-slate-900'>
+                <button
+                  type='button'
+                  onClick={(e) => void abrirAdjunto(e, nota)}
+                  className='mb-3 block h-40 w-full overflow-hidden rounded-lg bg-slate-100 text-left dark:bg-slate-900'
+                  aria-label={`Ver imagen adjunta de ${nota.titulo}`}
+                >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={nota.adjuntoUrl}
                     alt={nota.adjuntoNombre ?? `Imagen adjunta de ${nota.titulo}`}
                     className='h-full w-full object-cover'
                   />
-                </div>
+                </button>
               )}
               <h2 className='font-semibold text-slate-900 dark:text-slate-100 mb-2 pr-6'>
                 {nota.titulo}
@@ -142,6 +181,16 @@ export default function ListaNotas() {
 
       <AnimatePresence>
         {modal.tipo !== 'cerrado' && <NotaForm />}
+        {adjuntoAbierto && (
+          <VisorAdjunto
+            tituloNota={adjuntoAbierto.titulo}
+            nombreArchivo={adjuntoAbierto.adjuntoNombre}
+            url={adjuntoAbierto.adjuntoUrl}
+            cargando={cargandoAdjunto}
+            error={errorAdjunto}
+            onCerrar={cerrarAdjunto}
+          />
+        )}
         {notaAEliminar && (
           <ConfirmDialog
             titulo='Eliminar nota'
